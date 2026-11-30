@@ -15,7 +15,6 @@ from collections import deque
 from datetime import datetime, timedelta
 from pathlib import Path
 from queue import Full, Queue
-from tempfile import NamedTemporaryFile
 from threading import Event
 from time import monotonic
 from urllib.parse import quote_plus
@@ -23,7 +22,6 @@ from urllib.parse import quote_plus
 
 APP_NAME = "VIERNES"
 SAMPLE_RATE = 16000
-CAPTURE_SECONDS = 5
 LIVE_AUDIO_CHUNK_SECONDS = 0.1
 SPEECH_END_SILENCE_CHUNKS = 3
 SPEECH_PREROLL_CHUNKS = 2
@@ -31,11 +29,9 @@ MAX_SPEECH_CHUNKS = 120
 MICROPHONE_QUEUE_CHUNKS = 100
 VOICE_ACTIVITY_THRESHOLD = 0.005
 WAKE_WORD = "viernes"
-VOICE_THRESHOLD = 0.65
 WAKE_WINDOW_SECONDS = 25
 VOSK_MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip"
 VOSK_MODEL_NAME = "vosk-model-small-es-0.42"
-SPEAKER_MODEL_SOURCE = "speechbrain/spkrec-ecapa-voxceleb"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
@@ -87,15 +83,13 @@ def require_dependencies():
     try:
         import numpy
         import sounddevice
-        import torch
-        from speechbrain.inference.speaker import EncoderClassifier
         from vosk import Model, KaldiRecognizer
     except ImportError as error:
         raise SystemExit(
             f"Falta una dependencia ({error}). Instálalas con: "
             f'"{sys.executable}" -m pip install -r requirements.txt'
         ) from error
-    return numpy, sounddevice, torch, EncoderClassifier, Model, KaldiRecognizer
+    return numpy, sounddevice, Model, KaldiRecognizer
 
 
 def download_vosk_model():
@@ -120,31 +114,6 @@ def download_vosk_model():
     if not (target / "conf").is_dir():
         raise RuntimeError("La descarga no contiene un modelo Vosk válido.")
     return target
-
-
-def load_speaker_model():
-    _, _, _, EncoderClassifier, _, _ = require_dependencies()
-    from speechbrain.utils.fetching import LocalStrategy
-
-    cache_dir = data_directory() / "speaker_model"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    return EncoderClassifier.from_hparams(
-        source=SPEAKER_MODEL_SOURCE,
-        savedir=str(cache_dir),
-        run_opts={"device": "cpu"},
-        local_strategy=LocalStrategy.COPY,
-    )
-
-
-def record_clip(sounddevice, seconds=CAPTURE_SECONDS):
-    print(f"Escuchando ({seconds} segundos)...")
-    return sounddevice.rec(
-        int(seconds * SAMPLE_RATE),
-        samplerate=SAMPLE_RATE,
-        channels=1,
-        dtype="float32",
-        blocking=True,
-    ).reshape(-1)
 
 
 def microphone_chunks(audio_queue, on_chunk=None, overflow_warning=None):
@@ -202,46 +171,11 @@ def speech_segment(audio, numpy):
     return audio[start:end]
 
 
-def embedding_for(audio, speaker_model, numpy, torch):
-    signal = torch.from_numpy(numpy.asarray(audio, dtype="float32")).unsqueeze(0)
-    with torch.no_grad():
-        embedding = speaker_model.encode_batch(signal).squeeze().cpu().numpy()
-    norm = numpy.linalg.norm(embedding)
-    if not numpy.isfinite(norm) or norm == 0:
-        raise ValueError("No se pudo calcular una huella de voz válida.")
-    return embedding / norm
-
-
-def enroll_voice():
-    numpy, sounddevice, torch, _, _, _ = require_dependencies()
-    speaker_model = load_speaker_model()
-    print("Inscripción de voz: di una frase natural en cada grabación.")
-    embeddings = []
-    for number in range(3):
-        input(f"Cuando estés listo para la muestra {number + 1} de 3, presiona Enter.")
-        clip = speech_segment(record_clip(sounddevice, 6), numpy)
-        if clip.size < SAMPLE_RATE:
-            raise SystemExit("No se detectó suficiente voz. Vuelve a ejecutar --enroll.")
-        embeddings.append(embedding_for(clip, speaker_model, numpy, torch))
-
-    average = numpy.mean(embeddings, axis=0)
-    average /= numpy.linalg.norm(average)
-    destination = profile_path()
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile("w", encoding="utf-8", dir=destination.parent, delete=False) as file:
-        json.dump({"embedding": average.tolist()}, file)
-        temporary = Path(file.name)
-    temporary.replace(destination)
-    print(f"Perfil de voz guardado localmente en: {destination}")
-
-
 def install_startup():
     import winreg
 
     if sys.platform != "win32":
         raise SystemExit("El inicio automático solo está configurado para Windows.")
-    if not profile_path().is_file():
-        raise SystemExit('Registra primero tu voz con: "python jarvis.py --enroll"')
     if not (model_directory() / VOSK_MODEL_NAME / "conf").is_dir():
         raise SystemExit('Descarga primero los modelos con: "python jarvis.py --setup"')
     executable = Path(sys.executable).with_name("pythonw.exe")
@@ -269,13 +203,9 @@ class Viernes:
         (
             self.numpy,
             self.sounddevice,
-            self.torch,
-            _,
             Model,
             self.KaldiRecognizer,
         ) = require_dependencies()
-        self.speaker_model = load_speaker_model()
-        self.profile = self.load_profile()
         model_path = model_directory() / VOSK_MODEL_NAME
         if not (model_path / "conf").is_dir():
             raise SystemExit('Falta el modelo de español. Ejecuta primero: "python jarvis.py --setup"')
@@ -285,17 +215,6 @@ class Viernes:
         self.wake_until = 0.0
         self.running = True
         self.reminders = self.load_reminders()
-
-    def load_profile(self):
-        try:
-            profile = json.loads(profile_path().read_text(encoding="utf-8"))
-            vector = self.numpy.asarray(profile["embedding"], dtype="float32")
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            raise SystemExit('No hay un perfil de voz válido. Ejecuta primero: "python jarvis.py --enroll"') from error
-        norm = self.numpy.linalg.norm(vector)
-        if vector.ndim != 1 or not self.numpy.isfinite(norm) or norm == 0:
-            raise SystemExit("El perfil de voz está dañado; vuelve a ejecutar --enroll.")
-        return vector / norm
 
     def say(self, text):
         print(f"{APP_NAME}: {text}")
@@ -381,12 +300,6 @@ finally {
         result = json.loads(recognizer.FinalResult())
         return result.get("text", "").strip().lower()
 
-    def verify_speaker(self, audio):
-        vector = embedding_for(audio, self.speaker_model, self.numpy, self.torch)
-        score = float(self.numpy.dot(vector, self.profile))
-        print(f"Coincidencia de voz: {score:.2f}")
-        return score >= VOICE_THRESHOLD
-
     def process_audio(self, audio):
         segment = speech_segment(audio, self.numpy)
         if segment.size < SAMPLE_RATE:
@@ -403,11 +316,6 @@ finally {
         if not has_wake_word and monotonic() > self.wake_until:
             return
         print(f"Transcripción reconocida: {text}")
-        if not self.verify_speaker(segment):
-            print("Voz no reconocida; no se ejecutó ninguna acción.")
-            self.say("No reconocí tu voz. Di viernes e inténtalo otra vez.")
-            self.wake_until = 0.0
-            return
         if has_wake_word:
             self.wake_until = monotonic() + WAKE_WINDOW_SECONDS
         command = command_after_wake if has_wake_word else text
@@ -605,15 +513,13 @@ finally {
 def setup():
     require_dependencies()
     download_vosk_model()
-    load_speaker_model()
-    print("Configuración local completada. Ahora ejecuta: python jarvis.py --enroll")
+    print("Configuración local completada. Ya puedes ejecutar: python jarvis.py")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Asistente de voz local VIERNES para Windows.")
     options = parser.add_mutually_exclusive_group()
     options.add_argument("--setup", action="store_true", help="Descarga los modelos locales de voz.")
-    options.add_argument("--enroll", action="store_true", help="Registra tu voz en este equipo.")
     options.add_argument("--delete-profile", action="store_true", help="Elimina el perfil de voz local.")
     options.add_argument("--install-startup", action="store_true", help="Inicia VIERNES al entrar en Windows.")
     options.add_argument("--uninstall-startup", action="store_true", help="Quita VIERNES del inicio automático.")
@@ -621,8 +527,6 @@ def main():
 
     if args.setup:
         setup()
-    elif args.enroll:
-        enroll_voice()
     elif args.delete_profile:
         profile_path().unlink(missing_ok=True)
         if sys.platform == "win32":

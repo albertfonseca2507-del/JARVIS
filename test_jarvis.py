@@ -1,11 +1,9 @@
 import base64
 import unittest
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from threading import Event
 from unittest.mock import Mock, patch
 
-from jarvis import Viernes, extract_wake_command, is_exit_command, load_speaker_model, speech_utterances
+from jarvis import SAMPLE_RATE, Viernes, extract_wake_command, is_exit_command, speech_utterances
 
 
 class VoiceCommandTests(unittest.TestCase):
@@ -51,22 +49,20 @@ class VoiceCommandTests(unittest.TestCase):
         self.assertTrue(run.call_args.kwargs["check"])
         self.assertFalse(assistant.speaking.is_set())
 
-    def test_load_speaker_model_uses_current_dependency_tuple(self):
-        from speechbrain.utils.fetching import LocalStrategy
+    def test_wake_command_does_not_require_speaker_verification(self):
+        assistant = Viernes.__new__(Viernes)
+        assistant.numpy = Mock()
+        assistant.wake_until = 0.0
+        assistant.transcribe = Mock(return_value="viernes hora")
+        assistant.execute = Mock()
+        assistant.verify_speaker = Mock(return_value=False)
+        segment = Mock(size=SAMPLE_RATE)
 
-        with TemporaryDirectory() as directory:
-            encoder = Mock()
-            dependencies = (None, None, None, encoder, None, None)
-            with patch("jarvis.require_dependencies", return_value=dependencies), patch(
-                "jarvis.data_directory", return_value=Path(directory)
-            ):
-                load_speaker_model()
+        with patch("jarvis.speech_segment", return_value=segment):
+            assistant.process_audio(Mock())
 
-            encoder.from_hparams.assert_called_once()
-            self.assertEqual(
-                encoder.from_hparams.call_args.kwargs["local_strategy"],
-                LocalStrategy.COPY,
-            )
+        assistant.verify_speaker.assert_not_called()
+        assistant.execute.assert_called_once_with("hora")
 
     def test_speech_is_emitted_after_short_silence(self):
         quiet = [0.0] * 100
