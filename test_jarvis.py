@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 
-from jarvis import Viernes, extract_wake_command, is_exit_command
+from jarvis import Viernes, extract_wake_command, is_exit_command, speech_utterances
 
 
 class VoiceCommandTests(unittest.TestCase):
@@ -30,6 +30,20 @@ class VoiceCommandTests(unittest.TestCase):
         self.assertIsNone(assistant.pending_power_action)
         self.assertEqual(assistant.wake_until, 0)
         assistant.say.assert_called_once_with("Cerrando VIERNES. Hasta luego.")
+
+    def test_speech_is_emitted_after_short_silence(self):
+        quiet = [0.0] * 100
+        voice = [0.1] * 100
+
+        utterances = list(speech_utterances([quiet, voice, voice, quiet, quiet, quiet]))
+
+        self.assertEqual(len(utterances), 1)
+        self.assertEqual(len(utterances[0]), 6)
+
+    def test_silence_does_not_create_an_utterance(self):
+        quiet = [0.0] * 100
+
+        self.assertEqual(list(speech_utterances([quiet] * 10)), [])
 
 
 if __name__ == "__main__":

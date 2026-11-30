@@ -3,22 +3,32 @@
 import argparse
 import ctypes
 import json
+import math
 import os
 import re
 import subprocess
 import sys
 import urllib.request
 import zipfile
+from collections import deque
 from datetime import datetime, timedelta
 from pathlib import Path
+from queue import Full, Queue
 from tempfile import NamedTemporaryFile
-from time import monotonic, sleep
+from threading import Event
+from time import monotonic
 from urllib.parse import quote_plus
 
 
 APP_NAME = "VIERNES"
 SAMPLE_RATE = 16000
 CAPTURE_SECONDS = 5
+LIVE_AUDIO_CHUNK_SECONDS = 0.1
+SPEECH_END_SILENCE_CHUNKS = 3
+SPEECH_PREROLL_CHUNKS = 2
+MAX_SPEECH_CHUNKS = 120
+MICROPHONE_QUEUE_CHUNKS = 100
+VOICE_ACTIVITY_THRESHOLD = 0.005
 WAKE_WORD = "viernes"
 VOICE_THRESHOLD = 0.65
 WAKE_WINDOW_SECONDS = 25
@@ -134,6 +144,46 @@ def record_clip(sounddevice, seconds=CAPTURE_SECONDS):
     ).reshape(-1)
 
 
+def microphone_chunks(audio_queue, on_chunk=None, overflow_warning=None):
+    while True:
+        if on_chunk:
+            on_chunk()
+        audio = audio_queue.get()
+        if overflow_warning:
+            overflow_warning.clear()
+        yield audio
+
+
+def speech_utterances(chunks):
+    pre_roll = deque(maxlen=SPEECH_PREROLL_CHUNKS)
+    utterance = []
+    silence_chunks = 0
+    speech_started = False
+    for chunk in chunks:
+        if len(chunk) == 0:
+            continue
+        level = math.sqrt(sum(float(sample) ** 2 for sample in chunk) / len(chunk))
+        if not speech_started:
+            pre_roll.append(chunk)
+            if level <= VOICE_ACTIVITY_THRESHOLD:
+                continue
+            utterance = list(pre_roll)
+            speech_started = True
+        else:
+            utterance.append(chunk)
+            silence_chunks = silence_chunks + 1 if level <= VOICE_ACTIVITY_THRESHOLD else 0
+
+        if silence_chunks >= SPEECH_END_SILENCE_CHUNKS or len(utterance) >= MAX_SPEECH_CHUNKS:
+            yield utterance
+            pre_roll.clear()
+            utterance = []
+            silence_chunks = 0
+            speech_started = False
+
+    if utterance:
+        yield utterance
+
+
 def speech_segment(audio, numpy):
     frame_length = int(SAMPLE_RATE * 0.03)
     if audio.size < frame_length:
@@ -229,6 +279,7 @@ class Viernes:
             raise SystemExit('Falta el modelo de español. Ejecuta primero: "python jarvis.py --setup"')
         self.stt_model = Model(str(model_path))
         self.engine = pyttsx3.init()
+        self.speaking = Event()
         self.engine.setProperty("rate", 175)
         for voice in self.engine.getProperty("voices"):
             description = f"{voice.name} {voice.id}".lower()
@@ -253,8 +304,12 @@ class Viernes:
 
     def say(self, text):
         print(f"{APP_NAME}: {text}")
-        self.engine.say(text)
-        self.engine.runAndWait()
+        self.speaking.set()
+        try:
+            self.engine.say(text)
+            self.engine.runAndWait()
+        finally:
+            self.speaking.clear()
 
     def load_reminders(self):
         try:
@@ -471,17 +526,44 @@ class Viernes:
 
     def run(self):
         self.say("Hola, soy VIERNES. Ya estoy listo. Di viernes antes de una orden.")
-        while self.running:
-            try:
-                audio = record_clip(self.sounddevice)
-                self.process_audio(audio)
-                self.check_reminders()
-                sleep(0.1)
-            except KeyboardInterrupt:
-                self.say("Hasta luego.")
+        block_frames = int(SAMPLE_RATE * LIVE_AUDIO_CHUNK_SECONDS)
+        audio_queue = Queue(maxsize=MICROPHONE_QUEUE_CHUNKS)
+        overflow_warning = Event()
+
+        def audio_callback(audio, frames, time_info, status):
+            if status:
+                print(f"Advertencia del micrófono: {status}")
+            if self.speaking.is_set():
                 return
-            except self.sounddevice.PortAudioError as error:
-                raise SystemExit(f"Error al usar el micrófono: {error}") from error
+            try:
+                audio_queue.put_nowait(audio.copy().reshape(-1))
+            except Full:
+                if not overflow_warning.is_set():
+                    print("Advertencia: cola del micrófono llena; se descartó audio.")
+                    overflow_warning.set()
+
+        try:
+            with self.sounddevice.InputStream(
+                samplerate=SAMPLE_RATE,
+                channels=1,
+                dtype="float32",
+                blocksize=block_frames,
+                callback=audio_callback,
+            ) as stream:
+                chunks = microphone_chunks(audio_queue, self.check_reminders, overflow_warning)
+                utterances = speech_utterances(chunks)
+                try:
+                    for utterance in utterances:
+                        self.process_audio(self.numpy.concatenate(utterance))
+                        if not self.running:
+                            break
+                finally:
+                    utterances.close()
+                    chunks.close()
+        except KeyboardInterrupt:
+            self.say("Hasta luego.")
+        except self.sounddevice.PortAudioError as error:
+            raise SystemExit(f"Error al usar el micrófono: {error}") from error
 
 
 def setup():
