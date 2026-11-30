@@ -123,13 +123,16 @@ def download_vosk_model():
 
 
 def load_speaker_model():
-    _, _, _, _, EncoderClassifier, _, _ = require_dependencies()
+    _, _, _, EncoderClassifier, _, _ = require_dependencies()
+    from speechbrain.utils.fetching import LocalStrategy
+
     cache_dir = data_directory() / "speaker_model"
     cache_dir.mkdir(parents=True, exist_ok=True)
     return EncoderClassifier.from_hparams(
         source=SPEAKER_MODEL_SOURCE,
         savedir=str(cache_dir),
         run_opts={"device": "cpu"},
+        local_strategy=LocalStrategy.COPY,
     )
 
 
@@ -210,7 +213,7 @@ def embedding_for(audio, speaker_model, numpy, torch):
 
 
 def enroll_voice():
-    numpy, sounddevice, torch, _, _, _, _ = require_dependencies()
+    numpy, sounddevice, torch, _, _, _ = require_dependencies()
     speaker_model = load_speaker_model()
     print("Inscripción de voz: di una frase natural en cada grabación.")
     embeddings = []

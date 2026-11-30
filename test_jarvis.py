@@ -1,9 +1,11 @@
 import base64
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Event
 from unittest.mock import Mock, patch
 
-from jarvis import Viernes, extract_wake_command, is_exit_command, speech_utterances
+from jarvis import Viernes, extract_wake_command, is_exit_command, load_speaker_model, speech_utterances
 
 
 class VoiceCommandTests(unittest.TestCase):
@@ -48,6 +50,23 @@ class VoiceCommandTests(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["input"], expected)
         self.assertTrue(run.call_args.kwargs["check"])
         self.assertFalse(assistant.speaking.is_set())
+
+    def test_load_speaker_model_uses_current_dependency_tuple(self):
+        from speechbrain.utils.fetching import LocalStrategy
+
+        with TemporaryDirectory() as directory:
+            encoder = Mock()
+            dependencies = (None, None, None, encoder, None, None)
+            with patch("jarvis.require_dependencies", return_value=dependencies), patch(
+                "jarvis.data_directory", return_value=Path(directory)
+            ):
+                load_speaker_model()
+
+            encoder.from_hparams.assert_called_once()
+            self.assertEqual(
+                encoder.from_hparams.call_args.kwargs["local_strategy"],
+                LocalStrategy.COPY,
+            )
 
     def test_speech_is_emitted_after_short_silence(self):
         quiet = [0.0] * 100
