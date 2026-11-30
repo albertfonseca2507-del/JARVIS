@@ -64,6 +64,33 @@ class VoiceCommandTests(unittest.TestCase):
         assistant.verify_speaker.assert_not_called()
         assistant.execute.assert_called_once_with("hora")
 
+    def test_local_questions_use_local_answers(self):
+        assistant = Viernes.__new__(Viernes)
+        assistant.pending_power_action = None
+        assistant.say = Mock()
+
+        with patch("jarvis.is_local_question", return_value=True), patch(
+            "jarvis.answer_local_question", return_value="Datos locales."
+        ) as local_answer, patch("jarvis.answer_web_question") as web_answer:
+            assistant.execute("qué navegadores tengo")
+
+        local_answer.assert_called_once_with("qué navegadores tengo")
+        web_answer.assert_not_called()
+        assistant.say.assert_called_once_with("Datos locales.")
+
+    def test_unknown_questions_use_web_answers(self):
+        assistant = Viernes.__new__(Viernes)
+        assistant.pending_power_action = None
+        assistant.say = Mock()
+
+        with patch("jarvis.is_local_question", return_value=False), patch(
+            "jarvis.answer_web_question", return_value="Respuesta web."
+        ) as web_answer:
+            assistant.execute("quién descubrió Neptuno")
+
+        web_answer.assert_called_once_with("quién descubrió Neptuno")
+        assistant.say.assert_called_once_with("Respuesta web.")
+
     def test_speech_is_emitted_after_short_silence(self):
         quiet = [0.0] * 100
         voice = [0.1] * 100

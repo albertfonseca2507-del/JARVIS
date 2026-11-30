@@ -17,7 +17,8 @@ from pathlib import Path
 from queue import Full, Queue
 from threading import Event
 from time import monotonic
-from urllib.parse import quote_plus
+
+from device_knowledge import answer_local_question, answer_web_question, is_local_question
 
 
 APP_NAME = "VIERNES"
@@ -352,14 +353,14 @@ finally {
         elif command in ("fecha", "dime la fecha", "qué fecha es", "que fecha es", "qué día es", "que dia es"):
             self.say(f"Hoy es {datetime.now().strftime('%d/%m/%Y')}.")
         elif command in ("ayuda", "qué puedes hacer", "que puedes hacer"):
-            self.say("Puedo decir la hora y fecha, abrir aplicaciones, buscar en internet, guardar notas y recordatorios, controlar volumen y música, o apagar y reiniciar con confirmación. Di viernes salir o viernes cierra el asistente para terminar.")
+            self.say("Puedo responder preguntas sobre el equipo y los navegadores, buscar información general en internet, decir la hora y fecha, abrir aplicaciones, guardar notas y recordatorios, controlar volumen y música, o apagar y reiniciar con confirmación. Di viernes salir o viernes cierra el asistente para terminar.")
         elif command.startswith(("busca ", "buscar ", "búscame ", "buscame ")):
             query = re.sub(r"^(busca|buscar|búscame|buscame)\s+", "", command)
             if query:
-                import webbrowser
-
-                webbrowser.open("https://www.google.com/search?q=" + quote_plus(query))
-                self.say(f"Buscando {query}.")
+                if is_local_question(command):
+                    self.say(answer_local_question(command))
+                else:
+                    self.say(answer_web_question(query))
         elif command.startswith(("abre ", "abrir ")):
             self.open_app(re.sub(r"^(abre|abrir)\s+", "", command))
         elif command.startswith(("anota ", "nota ")):
@@ -393,8 +394,10 @@ finally {
         elif command in ("cancela apagado", "cancelar apagado", "cancela reinicio", "cancelar reinicio"):
             subprocess.Popen(["shutdown", "/a"])
             self.say("Se canceló el apagado pendiente, si lo había.")
+        elif is_local_question(command):
+            self.say(answer_local_question(command))
         else:
-            self.say("No conozco esa orden todavía. Di viernes ayuda para escuchar las funciones disponibles.")
+            self.say(answer_web_question(command))
 
     def open_app(self, name):
         import webbrowser
