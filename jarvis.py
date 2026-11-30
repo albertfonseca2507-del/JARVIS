@@ -33,6 +33,11 @@ from office_integration import (
     read_office_document,
     whatsapp_chat_url,
 )
+from whatsapp_history import (
+    load_export_directory,
+    save_export_directory,
+    search_exported_messages,
+)
 
 
 APP_NAME = "VIERNES"
@@ -48,6 +53,17 @@ WAKE_WINDOW_SECONDS = 25
 VOSK_MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip"
 VOSK_MODEL_NAME = "vosk-model-small-es-0.42"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+WHATSAPP_HISTORY_IMPORT_COMMANDS = {
+    "importa historial de whatsapp",
+    "importar historial de whatsapp",
+    "selecciona exportaciones de whatsapp",
+    "seleccionar exportaciones de whatsapp",
+}
+WHATSAPP_HISTORY_SEARCH_PREFIXES = (
+    "busca en whatsapp ",
+    "buscar en whatsapp ",
+    "busca mensajes de whatsapp ",
+)
 
 
 def extract_wake_command(text):
@@ -402,7 +418,7 @@ finally {
         elif command in ("fecha", "dime la fecha", "qué fecha es", "que fecha es", "qué día es", "que dia es"):
             self.say(f"Hoy es {datetime.now().strftime('%d/%m/%Y')}.")
         elif command in ("ayuda", "qué puedes hacer", "que puedes hacer"):
-            self.say("Puedo responder preguntas del equipo y usar mis funciones locales sin internet. También puedo abrir WhatsApp y Office, buscar y leer documentos de Word, Excel y PowerPoint, y añadir texto a esos archivos solo después de tu confirmación. No leo conversaciones personales de WhatsApp ni envío mensajes. Las búsquedas generales requieren conexión. También digo la hora y fecha, guardo notas y recordatorios, controlo volumen y música, o apago y reinicio con confirmación. Di viernes salir o viernes cierra el asistente para terminar.")
+            self.say("Puedo responder preguntas del equipo y usar mis funciones locales sin internet. También puedo abrir WhatsApp y Office, buscar y leer documentos de Word, Excel y PowerPoint, y añadir texto a esos archivos solo después de tu confirmación. No accedo directamente a tus chats ni envío mensajes; puedo buscar exportaciones .txt que selecciones manualmente. Las búsquedas generales requieren conexión. También digo la hora y fecha, guardo notas y recordatorios, controlo volumen y música, o apago y reinicio con confirmación. Di viernes salir o viernes cierra el asistente para terminar.")
         elif command.startswith(("busca documento ", "busca archivo ", "busca archivos de office ")):
             query = office_document_query(command, "search")
             if not query:
@@ -452,6 +468,18 @@ finally {
                 else:
                     self.pending_office_edit = (matches[0], text.strip())
                     self.say(f"¿Confirmas añadir ese texto a {matches[0].name}? Di confirmar o cancelar.")
+        elif command in WHATSAPP_HISTORY_IMPORT_COMMANDS:
+            self.select_whatsapp_export_folder()
+        elif command.startswith(WHATSAPP_HISTORY_SEARCH_PREFIXES):
+            prefix = next(
+                prefix for prefix in WHATSAPP_HISTORY_SEARCH_PREFIXES
+                if command.startswith(prefix)
+            )
+            query = command[len(prefix):].strip()
+            if query:
+                self.search_whatsapp_history(query)
+            else:
+                self.say("Di busca en WhatsApp seguido de una palabra o frase.")
         elif parse_whatsapp_message(command):
             phone, message = parse_whatsapp_message(command)
             try:
@@ -469,7 +497,7 @@ finally {
             query = re.sub(r"^(busca|buscar|búscame|buscame)\s+", "", command)
             if query:
                 if is_whatsapp_question(command):
-                    self.say("No puedo leer los mensajes ni el historial personal de WhatsApp. Puedo abrir WhatsApp y preparar un mensaje para que tú lo revises y envíes manualmente.")
+                    self.say("No puedo acceder directamente a tus chats. Para buscar una exportación local, di importa historial de WhatsApp y luego busca en WhatsApp [palabra o frase].")
                 elif is_office_request(command):
                     self.say("Para buscar un documento di: busca documento [nombre]. Para leerlo di: lee documento [nombre].")
                 elif is_local_question(command):
@@ -512,11 +540,81 @@ finally {
         elif is_local_question(command):
             self.say(answer_local_question(command))
         elif is_whatsapp_question(command):
-            self.say("No puedo leer los mensajes ni el historial personal de WhatsApp. Puedo abrir WhatsApp y preparar un mensaje para que tú lo revises y envíes manualmente.")
+            self.say("No puedo acceder directamente a tus chats. Para buscar una exportación local, di importa historial de WhatsApp y luego busca en WhatsApp [palabra o frase].")
         elif is_office_request(command):
             self.say("Para buscar un documento di: busca documento [nombre]. Para leerlo di: lee documento [nombre].")
         else:
             self.say(answer_web_question(command))
+
+    def select_whatsapp_export_folder(self):
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+        except ImportError as error:
+            self.say(f"No está disponible el selector de carpetas: {error}")
+            return
+
+        try:
+            root = tk.Tk()
+            try:
+                root.withdraw()
+                root.attributes("-topmost", True)
+                directory = filedialog.askdirectory(
+                    title="Selecciona la carpeta de exportaciones de WhatsApp",
+                    mustexist=True,
+                )
+            finally:
+                root.destroy()
+        except tk.TclError as error:
+            self.say(f"No pude abrir el selector de carpetas: {error}")
+            return
+
+        if not directory:
+            self.say("Selección cancelada; no cambié la carpeta guardada.")
+            return
+        try:
+            save_export_directory(
+                directory, data_directory() / "whatsapp_export_directory.txt"
+            )
+        except (OSError, ValueError) as error:
+            self.say(f"No pude guardar esa carpeta: {error}")
+            return
+        self.say("Carpeta guardada. Aún no he leído los chats; di busca en WhatsApp seguido de una palabra o frase.")
+
+    def search_whatsapp_history(self, query):
+        try:
+            directory = load_export_directory(
+                data_directory() / "whatsapp_export_directory.txt"
+            )
+            if directory is None:
+                self.say("Primero di importa historial de WhatsApp y selecciona la carpeta con tus exportaciones .txt.")
+                return
+            matches, total, scanned, skipped = search_exported_messages(
+                directory, query
+            )
+        except (OSError, ValueError) as error:
+            self.say(f"No pude buscar en las exportaciones de WhatsApp: {error}")
+            return
+
+        if not total:
+            if skipped:
+                self.say(f"No encontré coincidencias. No pude leer {skipped} archivo(s); revisa sus permisos.")
+            elif not scanned:
+                self.say("No encontré archivos .txt en la carpeta seleccionada. Exporta un chat de WhatsApp y vuelve a seleccionar la carpeta.")
+            else:
+                self.say(f"No encontré “{query}” en las {scanned} exportación(es) revisadas.")
+            return
+
+        details = "; ".join(
+            f"{chat}, línea {line_number}: {text}"
+            for chat, line_number, text in matches
+        )
+        message = f"Encontré {total} coincidencia(s) en {scanned} exportación(es): {details}."
+        if total > len(matches):
+            message += f" Muestro {len(matches)}."
+        if skipped:
+            message += f" No pude leer {skipped} archivo(s)."
+        self.say(message)
 
     def open_app(self, name):
         import webbrowser

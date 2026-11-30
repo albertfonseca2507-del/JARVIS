@@ -113,7 +113,95 @@ class VoiceCommandTests(unittest.TestCase):
 
         web_answer.assert_not_called()
         assistant.say.assert_called_once()
-        self.assertIn("No puedo leer los mensajes", assistant.say.call_args.args[0])
+        self.assertIn("exportación local", assistant.say.call_args.args[0])
+
+    def test_import_history_command_opens_folder_picker(self):
+        assistant = Viernes.__new__(Viernes)
+        assistant.pending_power_action = None
+        assistant.say = Mock()
+
+        with patch.object(assistant, "select_whatsapp_export_folder") as select_folder:
+            assistant.execute("importa historial de whatsapp")
+
+        select_folder.assert_called_once_with()
+
+    def test_folder_picker_saves_only_the_user_selected_path(self):
+        assistant = Viernes.__new__(Viernes)
+        assistant.say = Mock()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            export_folder = root / "export"
+            export_folder.mkdir()
+            (export_folder / "Chat.txt").write_text(
+                "mensaje privado", encoding="utf-8"
+            )
+            settings_directory = root / "settings"
+            dialog = Mock()
+            with patch("tkinter.Tk", return_value=dialog), patch(
+                "tkinter.filedialog.askdirectory",
+                return_value=str(export_folder),
+            ) as choose_folder, patch(
+                "jarvis.data_directory", return_value=settings_directory
+            ):
+                assistant.select_whatsapp_export_folder()
+
+            settings = settings_directory / "whatsapp_export_directory.txt"
+            self.assertEqual(
+                settings.read_text(encoding="utf-8"), str(export_folder.resolve())
+            )
+            self.assertNotIn(
+                "mensaje privado", settings.read_text(encoding="utf-8")
+            )
+            choose_folder.assert_called_once_with(
+                title="Selecciona la carpeta de exportaciones de WhatsApp",
+                mustexist=True,
+            )
+            dialog.destroy.assert_called_once_with()
+
+    def test_cancelling_folder_picker_does_not_change_saved_folder(self):
+        assistant = Viernes.__new__(Viernes)
+        assistant.say = Mock()
+
+        with tempfile.TemporaryDirectory() as directory:
+            settings_directory = Path(directory) / "settings"
+            dialog = Mock()
+            with patch("tkinter.Tk", return_value=dialog), patch(
+                "tkinter.filedialog.askdirectory", return_value=""
+            ), patch("jarvis.data_directory", return_value=settings_directory):
+                assistant.select_whatsapp_export_folder()
+
+            self.assertFalse(settings_directory.exists())
+            self.assertIn("Selección cancelada", assistant.say.call_args.args[0])
+
+    def test_whatsapp_export_search_stays_local(self):
+        assistant = Viernes.__new__(Viernes)
+        assistant.pending_power_action = None
+        assistant.say = Mock()
+        match = ("Familia", 12, "Nos vemos el sábado")
+
+        with patch("jarvis.load_export_directory", return_value=Path("exports")), patch(
+            "jarvis.search_exported_messages",
+            return_value=([match], 1, 1, 0),
+        ) as search, patch("jarvis.answer_web_question") as web_answer:
+            assistant.execute("busca en whatsapp sábado")
+
+        search.assert_called_once_with(Path("exports"), "sábado")
+        web_answer.assert_not_called()
+        self.assertIn("Nos vemos el sábado", assistant.say.call_args.args[0])
+
+    def test_whatsapp_export_search_prompts_for_folder_when_unconfigured(self):
+        assistant = Viernes.__new__(Viernes)
+        assistant.pending_power_action = None
+        assistant.say = Mock()
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "jarvis.data_directory", return_value=Path(directory)
+        ), patch("jarvis.answer_web_question") as web_answer:
+            assistant.execute("busca en whatsapp cita")
+
+        web_answer.assert_not_called()
+        self.assertIn("importa historial de WhatsApp", assistant.say.call_args.args[0])
 
     def test_searches_for_private_office_or_whatsapp_data_do_not_use_web(self):
         for command in ("busca mis documentos", "busca mensajes recientes de WhatsApp"):

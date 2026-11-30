@@ -33,6 +33,8 @@ Di “VIERNES” seguido de una orden. También puedes decir “VIERNES”, espe
 - “busca [texto]”
 - “busca documento [nombre]” y “lee documento [nombre]” para buscar y leer documentos Office localmente
 - “agrega al documento [nombre] con el texto [contenido]”; VIERNES pregunta antes de guardar
+- “importa historial de WhatsApp” para seleccionar la carpeta de exportaciones de chats `.txt`; no se lee ningún archivo hasta que pidas una búsqueda
+- “busca en WhatsApp [palabra o frase]” para buscar localmente en esas exportaciones
 - “prepara mensaje de WhatsApp para [teléfono con código de país] mensaje [texto]”; el mensaje queda preparado en WhatsApp, pero debes revisarlo y enviarlo tú
 - “anota [texto]” para guardar una nota local; “lee notas” para oír las últimas
 - “recuérdame [texto] en [n] minutos/horas”
@@ -40,7 +42,9 @@ Di “VIERNES” seguido de una orden. También puedes decir “VIERNES”, espe
 - “sube volumen”, “baja volumen”, “silencia”, “quita silencio”, “pausa música” o “siguiente canción”
 - “apaga el equipo” o “reinicia el equipo”; después debes confirmar con otra orden reconocida
 
-La búsqueda de documentos se hace bajo demanda en unidades locales accesibles; algunos directorios protegidos se omiten. Se pueden leer Word, Excel, PowerPoint, CSV y RTF. Access, OneNote y los datos de Outlook se pueden abrir en sus aplicaciones, pero VIERNES no lee su contenido. Los cambios en documentos compatibles requieren confirmación explícita. WhatsApp personal no permite a VIERNES leer el historial; solo puede abrir la aplicación o preparar un mensaje para revisión y envío manual. Las aplicaciones que se pueden abrir están limitadas intencionalmente a una lista permitida. VIERNES no ejecuta instrucciones arbitrarias ni controla cualquier programa. Los recordatorios requieren que VIERNES siga abierto.
+La búsqueda de documentos se hace bajo demanda en unidades locales accesibles; algunos directorios protegidos se omiten. Se pueden leer Word, Excel, PowerPoint, CSV y RTF. Access, OneNote y los datos de Outlook se pueden abrir en sus aplicaciones, pero VIERNES no lee su contenido. Los cambios en documentos compatibles requieren confirmación explícita. VIERNES no accede directamente a la cuenta ni a la base de WhatsApp: solo busca archivos `.txt` exportados manualmente en la carpeta que tú selecciones. La ruta local se guarda en la configuración; el contenido se lee únicamente cuando pides buscar, no se copia ni se envía a internet. Para la aplicación, puede preparar un mensaje para revisión y envío manual. Las aplicaciones que se pueden abrir están limitadas intencionalmente a una lista permitida. VIERNES no ejecuta instrucciones arbitrarias ni controla cualquier programa. Los recordatorios requieren que VIERNES siga abierto.
+
+Para consultar un chat, expórtalo manualmente desde WhatsApp como archivo de texto `.txt`, guarda el archivo en el equipo y selecciona esa carpeta con “importa historial de WhatsApp”. La búsqueda revisa los archivos `.txt` de esa carpeta, no sus subcarpetas.
 
 ## Privacidad y límites
 
