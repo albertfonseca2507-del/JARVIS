@@ -28,6 +28,33 @@ SPEAKER_MODEL_SOURCE = "speechbrain/spkrec-ecapa-voxceleb"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
+def extract_wake_command(text):
+    normalized = " ".join(text.strip().lower().split())
+    match = re.match(rf"^(?:oye[\s,]+)?{re.escape(WAKE_WORD)}\b", normalized)
+    if not match:
+        return None
+    return normalized[match.end():].strip(" ,.!¡¿?")
+
+
+def is_exit_command(command):
+    normalized = " ".join(command.strip().lower().split()).strip(" ,.!¡¿?")
+    return normalized in {
+        "salir",
+        "cerrar el asistente",
+        "cierra el asistente",
+        "detener el asistente",
+        "detener asistente",
+        "terminar el asistente",
+        "terminar asistente",
+        "cierra viernes",
+        "cerrar viernes",
+        "cancela el programa jarvis",
+        "cierra el programa jarvis",
+        "cerrar el programa jarvis",
+        "cancela el programa viernes",
+    }
+
+
 def data_directory():
     root = os.environ.get("LOCALAPPDATA")
     return Path(root) / "VIERNES" if root else Path.home() / "AppData" / "Local" / "VIERNES"
@@ -210,6 +237,7 @@ class Viernes:
                 break
         self.pending_power_action = None
         self.wake_until = 0.0
+        self.running = True
         self.reminders = self.load_reminders()
 
     def load_profile(self):
@@ -279,7 +307,8 @@ class Viernes:
                 self.say("No entendí la orden. Repítela.")
                 self.wake_until = monotonic() + WAKE_WINDOW_SECONDS
             return
-        has_wake_word = WAKE_WORD in text
+        command_after_wake = extract_wake_command(text)
+        has_wake_word = command_after_wake is not None
         if not has_wake_word and monotonic() > self.wake_until:
             return
         print(f"Transcripción reconocida: {text}")
@@ -290,7 +319,7 @@ class Viernes:
             return
         if has_wake_word:
             self.wake_until = monotonic() + WAKE_WINDOW_SECONDS
-        command = re.sub(r"\b(?:oye\s+)?viernes\b", "", text, count=1).strip(" ,.")
+        command = command_after_wake if has_wake_word else text
         if command:
             self.execute(command)
             self.wake_until = 0.0
@@ -299,6 +328,13 @@ class Viernes:
             self.wake_until = monotonic() + WAKE_WINDOW_SECONDS
 
     def execute(self, command):
+        if is_exit_command(command):
+            self.pending_power_action = None
+            self.wake_until = 0.0
+            self.running = False
+            self.say("Cerrando VIERNES. Hasta luego.")
+            return
+
         if self.pending_power_action:
             action = self.pending_power_action
             self.pending_power_action = None
@@ -317,7 +353,7 @@ class Viernes:
         elif command in ("fecha", "dime la fecha", "qué fecha es", "que fecha es", "qué día es", "que dia es"):
             self.say(f"Hoy es {datetime.now().strftime('%d/%m/%Y')}.")
         elif command in ("ayuda", "qué puedes hacer", "que puedes hacer"):
-            self.say("Puedo decir la hora y fecha, abrir aplicaciones, buscar en internet, guardar notas y recordatorios, controlar volumen y música, o apagar y reiniciar con confirmación.")
+            self.say("Puedo decir la hora y fecha, abrir aplicaciones, buscar en internet, guardar notas y recordatorios, controlar volumen y música, o apagar y reiniciar con confirmación. Di viernes salir o viernes cierra el asistente para terminar.")
         elif command.startswith(("busca ", "buscar ", "búscame ", "buscame ")):
             query = re.sub(r"^(busca|buscar|búscame|buscame)\s+", "", command)
             if query:
@@ -435,7 +471,7 @@ class Viernes:
 
     def run(self):
         self.say("Hola, soy VIERNES. Ya estoy listo. Di viernes antes de una orden.")
-        while True:
+        while self.running:
             try:
                 audio = record_clip(self.sounddevice)
                 self.process_audio(audio)
