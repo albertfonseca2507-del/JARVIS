@@ -6,6 +6,8 @@ Asistente de voz en español para Windows. VIERNES acepta cualquier voz y no req
 
 Descarga el código actual en ZIP desde la [rama principal de JARVIS](https://github.com/albertfonseca2507-del/JARVIS/archive/refs/heads/main.zip). Las versiones publicadas están en [releases](https://github.com/albertfonseca2507-del/JARVIS/releases). No se distribuye un instalador `.exe`; consulta la preparación para instalar y ejecutar el programa.
 
+Sitio de descarga: [albertfonseca2507-del.github.io/JARVIS](https://albertfonseca2507-del.github.io/JARVIS/).
+
 ## Preparación
 
 Usa Python de 64 bits y Windows PowerShell. La respuesta hablada usa el sintetizador integrado de Windows; si hay una voz española instalada, se selecciona automáticamente. Necesitas internet una vez para instalar las dependencias y descargar el modelo local de voz. Después, abre PowerShell en esta carpeta y ejecuta:
@@ -18,7 +20,7 @@ py jarvis.py --install-startup
 
 Ya no hace falta registrar una voz. `py jarvis.py --delete-profile` elimina cualquier perfil antiguo y desactiva el inicio automático. Si Windows no tiene una voz española instalada, la respuesta hablada usará su voz predeterminada.
 
-VIERNES funciona sin internet para reconocer la voz, decir la hora y fecha, responder preguntas locales sobre el equipo y los navegadores, abrir aplicaciones, buscar y leer documentos Office localmente, guardar notas y recordatorios, y controlar funciones del equipo. Las preguntas generales requieren conexión: sin internet, VIERNES lo indica rápidamente y sus funciones locales siguen disponibles. Si hay conexión, las preguntas generales se consultan en DuckDuckGo y, si no hay una respuesta breve, se abren resultados de Google. Solo se envía la pregunta hablada; los documentos, el historial y los datos del sistema no se envían.
+VIERNES funciona sin internet para reconocer la voz, decir la hora y fecha, responder preguntas locales sobre el equipo y los navegadores, abrir aplicaciones, buscar y leer documentos Office localmente, guardar notas y recordatorios, y controlar funciones del equipo. Las preguntas generales requieren conexión: sin internet, VIERNES lo indica rápidamente y sus funciones locales siguen disponibles. Si hay conexión, las preguntas generales se consultan en DuckDuckGo y, si no hay una respuesta breve, se abren resultados de Google. Las búsquedas generales envían la pregunta hablada al servicio de búsqueda. Al preparar WhatsApp, el número y el texto elegidos se incluyen en un enlace de WhatsApp para abrir el chat; el mensaje solo se envía si tú lo confirmas allí. Los documentos, el historial y los datos del sistema no se envían a búsquedas web.
 
 Después de instalar el inicio automático, VIERNES se abre cuando inicias sesión en Windows (no antes de iniciar sesión). También se puede iniciar manualmente con `py jarvis.py`.
 
