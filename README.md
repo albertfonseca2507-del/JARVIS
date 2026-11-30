@@ -4,7 +4,7 @@ Asistente de voz en español para Windows. VIERNES acepta cualquier voz y no req
 
 ## Preparación
 
-Usa Python de 64 bits y Windows PowerShell. La respuesta hablada usa el sintetizador integrado de Windows; si hay una voz española instalada, se selecciona automáticamente. Abre PowerShell en esta carpeta y ejecuta:
+Usa Python de 64 bits y Windows PowerShell. La respuesta hablada usa el sintetizador integrado de Windows; si hay una voz española instalada, se selecciona automáticamente. Necesitas internet una vez para instalar las dependencias y descargar el modelo local de voz. Después, abre PowerShell en esta carpeta y ejecuta:
 
 ```powershell
 py -m pip install -r requirements.txt
@@ -14,7 +14,7 @@ py jarvis.py --install-startup
 
 Ya no hace falta registrar una voz. `py jarvis.py --delete-profile` elimina cualquier perfil antiguo y desactiva el inicio automático. Si Windows no tiene una voz española instalada, la respuesta hablada usará su voz predeterminada.
 
-Las preguntas locales se responden con datos del equipo o de los navegadores; no se envían a internet. Las preguntas generales se consultan en DuckDuckGo y, si no hay una respuesta breve, se abren resultados de Google. Solo se envía la pregunta hablada, nunca los archivos, el historial ni los datos del sistema.
+VIERNES funciona sin internet para reconocer la voz, decir la hora y fecha, responder preguntas locales sobre el equipo y los navegadores, abrir aplicaciones, guardar notas y recordatorios, y controlar funciones del equipo. Las preguntas generales requieren conexión: sin internet, VIERNES lo indica rápidamente y sus funciones locales siguen disponibles. Si hay conexión, las preguntas generales se consultan en DuckDuckGo y, si no hay una respuesta breve, se abren resultados de Google. Solo se envía la pregunta hablada, nunca los archivos, el historial ni los datos del sistema.
 
 Después de instalar el inicio automático, VIERNES se abre cuando inicias sesión en Windows (no antes de iniciar sesión). También se puede iniciar manualmente con `py jarvis.py`.
 

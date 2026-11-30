@@ -2,6 +2,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+import urllib.error
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -130,6 +131,17 @@ class DeviceKnowledgeTests(unittest.TestCase):
         )
         self.assertIn("42", answer)
         self.assertIn("Wolfram Alpha", answer)
+
+    def test_web_failure_is_fast_and_leaves_local_functions_available(self):
+        with patch(
+            "device_knowledge.urllib.request.urlopen",
+            side_effect=urllib.error.URLError("offline"),
+        ) as urlopen, patch("webbrowser.open") as open_browser:
+            answer = answer_web_question("pregunta general")
+
+        self.assertIn("Las funciones locales siguen disponibles", answer)
+        self.assertLessEqual(urlopen.call_args.kwargs["timeout"], 3)
+        open_browser.assert_not_called()
 
     def test_system_and_browser_questions_are_local(self):
         self.assertTrue(is_local_question("cuánta memoria tiene este equipo"))

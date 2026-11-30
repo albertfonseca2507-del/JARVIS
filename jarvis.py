@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 import zipfile
 from collections import deque
@@ -102,7 +103,13 @@ def download_vosk_model():
 
     archive_path = models / f"{VOSK_MODEL_NAME}.zip"
     print("Descargando el modelo local de español de Vosk...")
-    urllib.request.urlretrieve(VOSK_MODEL_URL, archive_path)
+    try:
+        urllib.request.urlretrieve(VOSK_MODEL_URL, archive_path)
+    except (urllib.error.URLError, TimeoutError) as error:
+        raise SystemExit(
+            "La primera instalación necesita internet para descargar el modelo de voz. "
+            "Después, VIERNES reconoce la voz sin conexión."
+        ) from error
 
     with zipfile.ZipFile(archive_path) as archive:
         root = models.resolve()
@@ -353,7 +360,7 @@ finally {
         elif command in ("fecha", "dime la fecha", "qué fecha es", "que fecha es", "qué día es", "que dia es"):
             self.say(f"Hoy es {datetime.now().strftime('%d/%m/%Y')}.")
         elif command in ("ayuda", "qué puedes hacer", "que puedes hacer"):
-            self.say("Puedo responder preguntas sobre el equipo y los navegadores, buscar información general en internet, decir la hora y fecha, abrir aplicaciones, guardar notas y recordatorios, controlar volumen y música, o apagar y reiniciar con confirmación. Di viernes salir o viernes cierra el asistente para terminar.")
+            self.say("Puedo responder preguntas del equipo y usar mis funciones locales sin internet. Las búsquedas generales requieren conexión. También digo la hora y fecha, abro aplicaciones, guardo notas y recordatorios, controlo volumen y música, o apago y reinicio con confirmación. Di viernes salir o viernes cierra el asistente para terminar.")
         elif command.startswith(("busca ", "buscar ", "búscame ", "buscame ")):
             query = re.sub(r"^(busca|buscar|búscame|buscame)\s+", "", command)
             if query:
@@ -411,7 +418,9 @@ finally {
             "navegador": None,
             "youtube": None,
         }
-        if name in ("navegador", "internet"):
+        if name == "navegador":
+            webbrowser.open("about:blank")
+        elif name == "internet":
             webbrowser.open("https://www.google.com")
         elif name == "youtube":
             webbrowser.open("https://www.youtube.com")

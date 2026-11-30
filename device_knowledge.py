@@ -578,11 +578,14 @@ def answer_web_question(question):
         headers={"User-Agent": "VIERNES local assistant"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=8) as response:
+        with urllib.request.urlopen(request, timeout=3) as response:
             payload = json.loads(response.read(1_000_000).decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError) as error:
         print(f"No se pudo consultar la búsqueda web: {error}")
-        return "No pude consultar internet para responder."
+        return (
+            "No pude consultar internet. Las funciones locales siguen disponibles; "
+            "las preguntas generales requieren conexión."
+        )
 
     answer = payload.get("Answer") or payload.get("AbstractText") or payload.get("Definition")
     source = payload.get("AbstractSource") or payload.get("DefinitionSource")

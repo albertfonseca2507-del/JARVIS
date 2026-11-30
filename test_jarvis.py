@@ -1,9 +1,19 @@
 import base64
+import tempfile
 import unittest
+import urllib.error
+from pathlib import Path
 from threading import Event
 from unittest.mock import Mock, patch
 
-from jarvis import SAMPLE_RATE, Viernes, extract_wake_command, is_exit_command, speech_utterances
+from jarvis import (
+    SAMPLE_RATE,
+    Viernes,
+    download_vosk_model,
+    extract_wake_command,
+    is_exit_command,
+    speech_utterances,
+)
 
 
 class VoiceCommandTests(unittest.TestCase):
@@ -90,6 +100,39 @@ class VoiceCommandTests(unittest.TestCase):
 
         web_answer.assert_called_once_with("quién descubrió Neptuno")
         assistant.say.assert_called_once_with("Respuesta web.")
+
+    def test_browser_opens_without_requiring_an_internet_homepage(self):
+        assistant = Viernes.__new__(Viernes)
+        assistant.say = Mock()
+
+        with patch("webbrowser.open") as open_browser:
+            assistant.open_app("navegador")
+
+        open_browser.assert_called_once_with("about:blank")
+        assistant.say.assert_called_once_with("Abriendo navegador.")
+
+    def test_existing_voice_model_is_used_without_network(self):
+        with tempfile.TemporaryDirectory() as directory:
+            models = Path(directory) / "models"
+            target = models / "vosk-model-small-es-0.42"
+            (target / "conf").mkdir(parents=True)
+
+            with patch("jarvis.model_directory", return_value=models), patch(
+                "jarvis.urllib.request.urlretrieve"
+            ) as download:
+                self.assertEqual(download_vosk_model(), target)
+
+        download.assert_not_called()
+
+    def test_first_voice_model_download_explains_internet_requirement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            models = Path(directory) / "models"
+            with patch("jarvis.model_directory", return_value=models), patch(
+                "jarvis.urllib.request.urlretrieve",
+                side_effect=urllib.error.URLError("offline"),
+            ):
+                with self.assertRaisesRegex(SystemExit, "primera instalación necesita internet"):
+                    download_vosk_model()
 
     def test_speech_is_emitted_after_short_silence(self):
         quiet = [0.0] * 100
