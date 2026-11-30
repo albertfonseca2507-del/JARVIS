@@ -1,6 +1,7 @@
 """VIERNES: asistente de voz local para Windows."""
 
 import argparse
+import base64
 import ctypes
 import json
 import math
@@ -87,7 +88,6 @@ def require_dependencies():
         import numpy
         import sounddevice
         import torch
-        import pyttsx3
         from speechbrain.inference.speaker import EncoderClassifier
         from vosk import Model, KaldiRecognizer
     except ImportError as error:
@@ -95,7 +95,7 @@ def require_dependencies():
             f"Falta una dependencia ({error}). Instálalas con: "
             f'"{sys.executable}" -m pip install -r requirements.txt'
         ) from error
-    return numpy, sounddevice, torch, pyttsx3, EncoderClassifier, Model, KaldiRecognizer
+    return numpy, sounddevice, torch, EncoderClassifier, Model, KaldiRecognizer
 
 
 def download_vosk_model():
@@ -267,7 +267,6 @@ class Viernes:
             self.numpy,
             self.sounddevice,
             self.torch,
-            pyttsx3,
             _,
             Model,
             self.KaldiRecognizer,
@@ -278,14 +277,7 @@ class Viernes:
         if not (model_path / "conf").is_dir():
             raise SystemExit('Falta el modelo de español. Ejecuta primero: "python jarvis.py --setup"')
         self.stt_model = Model(str(model_path))
-        self.engine = pyttsx3.init()
         self.speaking = Event()
-        self.engine.setProperty("rate", 175)
-        for voice in self.engine.getProperty("voices"):
-            description = f"{voice.name} {voice.id}".lower()
-            if "spanish" in description or "español" in description:
-                self.engine.setProperty("voice", voice.id)
-                break
         self.pending_power_action = None
         self.wake_until = 0.0
         self.running = True
@@ -306,8 +298,49 @@ class Viernes:
         print(f"{APP_NAME}: {text}")
         self.speaking.set()
         try:
-            self.engine.say(text)
-            self.engine.runAndWait()
+            encoded_text = base64.b64encode(text.encode("utf-8")).decode("ascii")
+            script = r"""
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Speech
+$synthesizer = New-Object System.Speech.Synthesis.SpeechSynthesizer
+try {
+    $voice = $synthesizer.GetInstalledVoices() |
+        Where-Object { $_.VoiceInfo.Culture.Name -like 'es-*' } |
+        Select-Object -First 1
+    if ($null -ne $voice) {
+        $synthesizer.SelectVoice($voice.VoiceInfo.Name)
+    }
+    $synthesizer.Volume = 100
+    $text = [System.Text.Encoding]::UTF8.GetString(
+        [Convert]::FromBase64String([Console]::In.ReadToEnd().Trim())
+    )
+    $synthesizer.Speak($text)
+}
+finally {
+    $synthesizer.Dispose()
+}
+"""
+            subprocess.run(
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    script,
+                ],
+                input=encoded_text,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="ascii",
+                check=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except FileNotFoundError as error:
+            raise RuntimeError("No se encontró PowerShell para reproducir la respuesta de VIERNES.") from error
+        except subprocess.CalledProcessError as error:
+            detail = (error.stderr or "").strip() or f"código {error.returncode}"
+            raise RuntimeError(f"No se pudo reproducir la respuesta de VIERNES: {detail}") from error
         finally:
             self.speaking.clear()
 

@@ -1,5 +1,7 @@
+import base64
 import unittest
-from unittest.mock import Mock
+from threading import Event
+from unittest.mock import Mock, patch
 
 from jarvis import Viernes, extract_wake_command, is_exit_command, speech_utterances
 
@@ -30,6 +32,22 @@ class VoiceCommandTests(unittest.TestCase):
         self.assertIsNone(assistant.pending_power_action)
         self.assertEqual(assistant.wake_until, 0)
         assistant.say.assert_called_once_with("Cerrando VIERNES. Hasta luego.")
+
+    def test_say_uses_windows_speech_and_passes_text_as_input(self):
+        assistant = Viernes.__new__(Viernes)
+        assistant.speaking = Event()
+        text = "Prueba; el texto no se interpreta como código."
+
+        with patch("jarvis.subprocess.run") as run:
+            assistant.say(text)
+
+        command = run.call_args.args[0]
+        self.assertEqual(command[:3], ["powershell.exe", "-NoProfile", "-NonInteractive"])
+        self.assertIn("System.Speech", command[4])
+        expected = base64.b64encode(text.encode("utf-8")).decode("ascii")
+        self.assertEqual(run.call_args.kwargs["input"], expected)
+        self.assertTrue(run.call_args.kwargs["check"])
+        self.assertFalse(assistant.speaking.is_set())
 
     def test_speech_is_emitted_after_short_silence(self):
         quiet = [0.0] * 100
