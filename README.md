@@ -4,7 +4,7 @@ Asistente de voz en español para Windows. VIERNES acepta cualquier voz y no req
 
 ## Descarga
 
-Descarga el código fuente en ZIP desde las [releases de JARVIS](https://github.com/albertfonseca2507-del/JARVIS/releases/latest). No se distribuye un instalador `.exe`; consulta la preparación para instalar y ejecutar el programa.
+Descarga el código actual en ZIP desde la [rama principal de JARVIS](https://github.com/albertfonseca2507-del/JARVIS/archive/refs/heads/main.zip). Las versiones publicadas están en [releases](https://github.com/albertfonseca2507-del/JARVIS/releases). No se distribuye un instalador `.exe`; consulta la preparación para instalar y ejecutar el programa.
 
 ## Preparación
 
