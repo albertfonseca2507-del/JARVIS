@@ -101,6 +101,79 @@ class VoiceCommandTests(unittest.TestCase):
         web_answer.assert_called_once_with("quién descubrió Neptuno")
         assistant.say.assert_called_once_with("Respuesta web.")
 
+    def test_whatsapp_history_questions_stay_local(self):
+        assistant = Viernes.__new__(Viernes)
+        assistant.pending_power_action = None
+        assistant.say = Mock()
+
+        with patch("jarvis.is_local_question", return_value=False), patch(
+            "jarvis.answer_web_question"
+        ) as web_answer:
+            assistant.execute("quién me mandó un mensaje")
+
+        web_answer.assert_not_called()
+        assistant.say.assert_called_once()
+        self.assertIn("No puedo leer los mensajes", assistant.say.call_args.args[0])
+
+    def test_searches_for_private_office_or_whatsapp_data_do_not_use_web(self):
+        for command in ("busca mis documentos", "busca mensajes recientes de WhatsApp"):
+            assistant = Viernes.__new__(Viernes)
+            assistant.pending_power_action = None
+            assistant.say = Mock()
+
+            with self.subTest(command=command), patch(
+                "jarvis.is_local_question", return_value=False
+            ), patch("jarvis.answer_web_question") as web_answer:
+                assistant.execute(command)
+
+            web_answer.assert_not_called()
+
+    def test_office_edit_requires_explicit_confirmation(self):
+        assistant = Viernes.__new__(Viernes)
+        assistant.pending_power_action = None
+        assistant.pending_office_edit = None
+        assistant.say = Mock()
+        path = Path("presupuesto.csv")
+
+        with patch("jarvis.find_office_documents", return_value=([path], 0)), patch(
+            "jarvis.append_to_office_document"
+        ) as append:
+            assistant.execute("agrega al documento presupuesto con el texto total cien")
+            append.assert_not_called()
+            self.assertIsNotNone(assistant.pending_office_edit)
+
+            assistant.execute("confirmar")
+
+        append.assert_called_once_with(path, "total cien")
+        self.assertIsNone(assistant.pending_office_edit)
+
+    def test_office_edit_can_be_cancelled_without_writing(self):
+        assistant = Viernes.__new__(Viernes)
+        assistant.pending_power_action = None
+        assistant.pending_office_edit = (Path("presupuesto.csv"), "texto")
+        assistant.say = Mock()
+
+        with patch("jarvis.append_to_office_document") as append:
+            assistant.execute("cancelar")
+
+        append.assert_not_called()
+        self.assertIsNone(assistant.pending_office_edit)
+        assistant.say.assert_called_once_with("Edición cancelada; el archivo no se modificó.")
+
+    def test_whatsapp_message_is_opened_for_manual_review(self):
+        assistant = Viernes.__new__(Viernes)
+        assistant.pending_power_action = None
+        assistant.say = Mock()
+
+        with patch("jarvis.whatsapp_chat_url", return_value="https://wa.me/example") as make_url, patch(
+            "webbrowser.open", return_value=True
+        ) as open_browser:
+            assistant.execute("prepara mensaje de whatsapp para +1 555 123 4567 mensaje hola")
+
+        make_url.assert_called_once_with("+1 555 123 4567", "hola")
+        open_browser.assert_called_once_with("https://wa.me/example")
+        self.assertIn("no he enviado nada", assistant.say.call_args.args[0])
+
     def test_browser_opens_without_requiring_an_internet_homepage(self):
         assistant = Viernes.__new__(Viernes)
         assistant.say = Mock()
@@ -110,6 +183,23 @@ class VoiceCommandTests(unittest.TestCase):
 
         open_browser.assert_called_once_with("about:blank")
         assistant.say.assert_called_once_with("Abriendo navegador.")
+
+    def test_office_and_whatsapp_apps_use_their_local_launchers(self):
+        assistant = Viernes.__new__(Viernes)
+        assistant.say = Mock()
+
+        with patch("jarvis.open_office_app", return_value="Microsoft Word") as open_office:
+            assistant.open_app("word")
+
+        open_office.assert_called_once_with("word")
+        assistant.say.assert_called_with("Abriendo Microsoft Word.")
+
+        assistant.say.reset_mock()
+        with patch("jarvis.open_whatsapp") as open_whatsapp_app:
+            assistant.open_app("whatsapp")
+
+        open_whatsapp_app.assert_called_once_with()
+        assistant.say.assert_called_once_with("Abriendo WhatsApp.")
 
     def test_existing_voice_model_is_used_without_network(self):
         with tempfile.TemporaryDirectory() as directory:

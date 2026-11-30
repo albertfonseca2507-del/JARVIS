@@ -20,6 +20,19 @@ from threading import Event
 from time import monotonic
 
 from device_knowledge import answer_local_question, answer_web_question, is_local_question
+from office_integration import (
+    append_to_office_document,
+    find_office_documents,
+    is_editable_office_document,
+    is_office_request,
+    is_whatsapp_question,
+    office_app_name,
+    office_document_query,
+    open_office_app,
+    open_whatsapp,
+    read_office_document,
+    whatsapp_chat_url,
+)
 
 
 APP_NAME = "VIERNES"
@@ -62,6 +75,15 @@ def is_exit_command(command):
         "cerrar el programa jarvis",
         "cancela el programa viernes",
     }
+
+
+def parse_whatsapp_message(command):
+    match = re.match(
+        r"^(?:prepara|abre)\s+(?:un\s+)?(?:(?:mensaje)\s+de\s+)?whatsapp\s+"
+        r"(?:para|a)\s+(.+?)\s+(?:mensaje|que diga)\s+(.+)$",
+        command,
+    )
+    return match.groups() if match else None
 
 
 def data_directory():
@@ -220,6 +242,7 @@ class Viernes:
         self.stt_model = Model(str(model_path))
         self.speaking = Event()
         self.pending_power_action = None
+        self.pending_office_edit = None
         self.wake_until = 0.0
         self.running = True
         self.reminders = self.load_reminders()
@@ -337,9 +360,28 @@ finally {
     def execute(self, command):
         if is_exit_command(command):
             self.pending_power_action = None
+            self.pending_office_edit = None
             self.wake_until = 0.0
             self.running = False
             self.say("Cerrando VIERNES. Hasta luego.")
+            return
+
+        if getattr(self, "pending_office_edit", None):
+            if command in ("confirmar", "confirmar edicion", "confirmar edición", "si", "sí"):
+                path, text = self.pending_office_edit
+                self.pending_office_edit = None
+                try:
+                    filename = append_to_office_document(path, text)
+                except (OSError, RuntimeError, ValueError) as error:
+                    self.say(f"No pude guardar el cambio: {error}")
+                else:
+                    self.say(f"Actualicé {filename}.")
+                return
+            if command in ("cancelar", "cancela", "cancelar edicion", "cancelar edición"):
+                self.pending_office_edit = None
+                self.say("Edición cancelada; el archivo no se modificó.")
+                return
+            self.say("Hay una edición pendiente. Di confirmar para guardarla o cancelar para descartarla.")
             return
 
         if self.pending_power_action:
@@ -360,11 +402,77 @@ finally {
         elif command in ("fecha", "dime la fecha", "qué fecha es", "que fecha es", "qué día es", "que dia es"):
             self.say(f"Hoy es {datetime.now().strftime('%d/%m/%Y')}.")
         elif command in ("ayuda", "qué puedes hacer", "que puedes hacer"):
-            self.say("Puedo responder preguntas del equipo y usar mis funciones locales sin internet. Las búsquedas generales requieren conexión. También digo la hora y fecha, abro aplicaciones, guardo notas y recordatorios, controlo volumen y música, o apago y reinicio con confirmación. Di viernes salir o viernes cierra el asistente para terminar.")
+            self.say("Puedo responder preguntas del equipo y usar mis funciones locales sin internet. También puedo abrir WhatsApp y Office, buscar y leer documentos de Word, Excel y PowerPoint, y añadir texto a esos archivos solo después de tu confirmación. No leo conversaciones personales de WhatsApp ni envío mensajes. Las búsquedas generales requieren conexión. También digo la hora y fecha, guardo notas y recordatorios, controlo volumen y música, o apago y reinicio con confirmación. Di viernes salir o viernes cierra el asistente para terminar.")
+        elif command.startswith(("busca documento ", "busca archivo ", "busca archivos de office ")):
+            query = office_document_query(command, "search")
+            if not query:
+                self.say("Di busca documento seguido del nombre del archivo.")
+            else:
+                matches, errors = find_office_documents(query)
+                if matches:
+                    names = "; ".join(f"{path.name} en {path.parent.name}" for path in matches)
+                    self.say(f"Encontré {len(matches)} archivo(s): {names}.")
+                elif errors:
+                    self.say("No encontré coincidencias en las ubicaciones que pude revisar; algunas carpetas no fueron accesibles.")
+                else:
+                    self.say("No encontré documentos de Office con ese nombre.")
+        elif command.startswith(("lee documento ", "lee archivo ")):
+            query = office_document_query(command, "read")
+            matches, errors = find_office_documents(query, limit=2)
+            if len(matches) > 1:
+                names = "; ".join(f"{path.name} en {path.parent.name}" for path in matches)
+                self.say(f"Hay más de una coincidencia: {names}. Especifica mejor el nombre.")
+            elif not matches:
+                message = "No encontré ese documento."
+                if errors:
+                    message += " Algunas carpetas no fueron accesibles."
+                self.say(message)
+            else:
+                try:
+                    content = read_office_document(matches[0])
+                except (OSError, RuntimeError, ValueError) as error:
+                    self.say(f"No pude leer el documento: {error}")
+                else:
+                    self.say(f"El documento dice: {content}" if content else "No encontré texto legible en el documento.")
+        elif command.startswith(("agrega al documento ", "añade al documento ", "anade al documento ")):
+            remainder = office_document_query(command, "append")
+            query, separator, text = remainder.partition(" con el texto ")
+            if not separator or not query.strip() or not text.strip():
+                self.say("Di: agrega al documento [nombre] con el texto [contenido].")
+            else:
+                matches, errors = find_office_documents(query.strip(), limit=2)
+                if len(matches) != 1:
+                    if matches:
+                        names = "; ".join(f"{path.name} en {path.parent.name}" for path in matches)
+                        self.say(f"Hay varias coincidencias: {names}. Especifica mejor el nombre.")
+                    else:
+                        self.say("No encontré ese documento." + (" Algunas carpetas no fueron accesibles." if errors else ""))
+                elif not is_editable_office_document(matches[0]):
+                    self.say("Solo puedo añadir texto a archivos de Word, Excel, PowerPoint o CSV.")
+                else:
+                    self.pending_office_edit = (matches[0], text.strip())
+                    self.say(f"¿Confirmas añadir ese texto a {matches[0].name}? Di confirmar o cancelar.")
+        elif parse_whatsapp_message(command):
+            phone, message = parse_whatsapp_message(command)
+            try:
+                url = whatsapp_chat_url(phone, message)
+            except ValueError as error:
+                self.say(str(error))
+            else:
+                import webbrowser
+
+                if webbrowser.open(url):
+                    self.say("Abrí WhatsApp con el mensaje preparado. Revísalo y envíalo tú; no he enviado nada.")
+                else:
+                    self.say("No pude abrir el enlace de WhatsApp.")
         elif command.startswith(("busca ", "buscar ", "búscame ", "buscame ")):
             query = re.sub(r"^(busca|buscar|búscame|buscame)\s+", "", command)
             if query:
-                if is_local_question(command):
+                if is_whatsapp_question(command):
+                    self.say("No puedo leer los mensajes ni el historial personal de WhatsApp. Puedo abrir WhatsApp y preparar un mensaje para que tú lo revises y envíes manualmente.")
+                elif is_office_request(command):
+                    self.say("Para buscar un documento di: busca documento [nombre]. Para leerlo di: lee documento [nombre].")
+                elif is_local_question(command):
                     self.say(answer_local_question(command))
                 else:
                     self.say(answer_web_question(query))
@@ -403,6 +511,10 @@ finally {
             self.say("Se canceló el apagado pendiente, si lo había.")
         elif is_local_question(command):
             self.say(answer_local_question(command))
+        elif is_whatsapp_question(command):
+            self.say("No puedo leer los mensajes ni el historial personal de WhatsApp. Puedo abrir WhatsApp y preparar un mensaje para que tú lo revises y envíes manualmente.")
+        elif is_office_request(command):
+            self.say("Para buscar un documento di: busca documento [nombre]. Para leerlo di: lee documento [nombre].")
         else:
             self.say(answer_web_question(command))
 
@@ -418,7 +530,23 @@ finally {
             "navegador": None,
             "youtube": None,
         }
-        if name == "navegador":
+        if office_app_name(name):
+            try:
+                application = open_office_app(name)
+            except (FileNotFoundError, OSError) as error:
+                self.say(f"No pude abrir {name}: {error}")
+                return
+            self.say(f"Abriendo {application}.")
+            return
+        elif name in ("whatsapp", "whats app"):
+            try:
+                open_whatsapp()
+            except OSError as error:
+                self.say(f"No pude abrir WhatsApp: {error}")
+                return
+            self.say("Abriendo WhatsApp.")
+            return
+        elif name == "navegador":
             webbrowser.open("about:blank")
         elif name == "internet":
             webbrowser.open("https://www.google.com")
@@ -427,7 +555,7 @@ finally {
         elif name in apps and apps[name]:
             subprocess.Popen(apps[name])
         else:
-            self.say("Esa aplicación no está en la lista permitida. Puedes pedirme abrir bloc de notas, calculadora, explorador o navegador.")
+            self.say("No encontré esa aplicación. Puedes pedirme abrir bloc de notas, calculadora, explorador, navegador, WhatsApp o Word, Excel, PowerPoint, Outlook, OneNote o Access.")
             return
         self.say(f"Abriendo {name}.")
 
@@ -481,7 +609,7 @@ finally {
         user32.keybd_event(key, 0, 2, 0)
 
     def run(self):
-        self.say("Hola, soy VIERNES. Ya estoy listo. Di viernes antes de una orden.")
+        self.say("Hola, soy VIERNES. Ya estoy lista. Di viernes antes de una orden.")
         block_frames = int(SAMPLE_RATE * LIVE_AUDIO_CHUNK_SECONDS)
         audio_queue = Queue(maxsize=MICROPHONE_QUEUE_CHUNKS)
         overflow_warning = Event()
