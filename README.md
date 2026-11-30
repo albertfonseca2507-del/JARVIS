@@ -2,6 +2,10 @@
 
 Asistente de voz en español para Windows. VIERNES acepta cualquier voz y no requiere inscripción: di “viernes” antes de una orden. La transcripción se procesa localmente con Vosk y no se guarda el audio. Puede responder preguntas sobre el sistema y las aplicaciones instaladas, además de consultar localmente los navegadores, su historial, marcadores y títulos de ventanas abiertas.
 
+## Descarga
+
+Descarga el código fuente en ZIP desde las [releases de JARVIS](https://github.com/albertfonseca2507-del/JARVIS/releases/latest). No se distribuye un instalador `.exe`; consulta la preparación para instalar y ejecutar el programa.
+
 ## Preparación
 
 Usa Python de 64 bits y Windows PowerShell. La respuesta hablada usa el sintetizador integrado de Windows; si hay una voz española instalada, se selecciona automáticamente. Necesitas internet una vez para instalar las dependencias y descargar el modelo local de voz. Después, abre PowerShell en esta carpeta y ejecuta:
